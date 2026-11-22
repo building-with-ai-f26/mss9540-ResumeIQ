@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Account · ResumeIQ</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/sign-in.js" defer></script>
+</head>
+<body>
+  <main class="panel account-panel">
+    <a class="brand" href="/">Resume<span class="brand-iq">IQ</span></a>
+    <h1>Your account</h1>
+    <p>Sign-in is optional. Saved resumes stay in this browser.</p>
+    <p id="account-status" role="status">Checking sign-in availability…</p>
+    <form id="email-form" hidden>
+      <label for="email">Email address</label>
+      <input id="email" type="email" autocomplete="email" maxlength="254" required>
+      <button type="submit">Email me a sign-in link</button>
+    </form>
+    <button id="sign-out" type="button" class="secondary" hidden>Sign out</button>
+    <p><a id="workspace-link" href="/">Continue as guest</a></p>
+  </main>
+</body>
+</html>

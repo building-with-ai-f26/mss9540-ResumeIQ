@@ -195,3 +195,21 @@ dialog label { margin-top: 18px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 @media (max-width: 900px) { .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; } }
 @media (max-width: 650px) { .sidebar { flex-wrap: wrap; gap: 12px; }.save-resume-row { align-items: flex-start; flex-direction: column; gap: 6px; }.saved-resume { align-items: flex-start; flex-direction: column; gap: 14px; } }
+
+.account-panel {
+  width: min(100% - 32px, 420px);
+  margin: clamp(24px, 10vh, 96px) auto;
+}
+.account-panel form {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.account-panel button { justify-self: start; }
+.account-panel input {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+}

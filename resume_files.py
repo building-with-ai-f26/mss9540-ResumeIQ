@@ -1,11 +1,26 @@
 """Extract resume text in memory; uploaded documents are never saved."""
 from io import BytesIO
+import logging
 from pathlib import Path
 from urllib.parse import unquote
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
+
+# pypdf can include uploaded bytes in parser diagnostics.
+pdf_logger = logging.getLogger('pypdf')
+pdf_logger.addHandler(logging.NullHandler())
+pdf_logger.propagate = False
+
+
+class UploadError(ValueError):
+    pass
+
+
+class DocumentTreeBuilder(ElementTree.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise UploadError('Unsupported Word document structure. Paste the text instead.')
 
 
 def extract_resume(filename, content):
@@ -19,19 +34,18 @@ def extract_resume(filename, content):
             from pypdf import PdfReader
             reader = PdfReader(BytesIO(content))
             if reader.is_encrypted:
-                raise ValueError('Password-protected PDFs are not supported. Upload an unlocked copy or paste the text.')
+                raise UploadError('Password-protected PDFs are not supported. Upload an unlocked copy or paste the text.')
             if len(reader.pages) > 20:
-                raise ValueError('Use a resume PDF with 20 pages or fewer.')
+                raise UploadError('Use a resume PDF with 20 pages or fewer.')
             text = '\n'.join(page.extract_text() or '' for page in reader.pages)
         else:
             with ZipFile(BytesIO(content)) as archive:
                 info = archive.getinfo('word/document.xml')
                 if info.file_size > 2 * 1024 * 1024:
-                    raise ValueError('This Word document is too large to extract. Paste the resume text instead.')
+                    raise UploadError('This Word document is too large to extract. Paste the resume text instead.')
                 xml = archive.read(info)
-                if b'<!DOCTYPE' in xml or b'<!ENTITY' in xml:
-                    raise ValueError('Unsupported Word document structure. Paste the text instead.')
-                root = ElementTree.fromstring(xml)
+                parser = ElementTree.XMLParser(target=DocumentTreeBuilder())
+                root = ElementTree.fromstring(xml, parser=parser)
                 ns = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
                 # Paragraphs include those inside tables; headers and text boxes may need manual correction.
                 paragraphs = []
@@ -46,7 +60,7 @@ def extract_resume(filename, content):
                 text = '\n'.join(paragraphs)
     except ImportError:
         raise ValueError('PDF support needs setup: install requirements.txt in .venv and run .venv/bin/python server.py.') from None
-    except ValueError:
+    except UploadError:
         raise
     except Exception:
         raise ValueError('Could not read this document. It may be damaged or unsupported. Try another file or paste the text.') from None

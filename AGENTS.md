@@ -5,7 +5,7 @@
 ## 1. Project Overview
 - **What this repo builds:** ResumeIQ compares a resume with a job description and returns strengths, missing evidence, and three improvements.
 - **Primary user & core workflow:** NYU Stern MBA student recruiting for product management; upload PDF/.docx or paste resume text, paste a job description, and review advice. See `docs/index.html`.
-- **Tech stack:** Python 3.8+ with pypdf for PDFs and standard-library DOCX extraction, plain HTML/CSS/JavaScript, server-side OpenRouter. No database. GitHub Pages showcase.
+- **Tech stack:** Python 3.10+ with pypdf for PDFs and standard-library DOCX extraction, plain HTML/CSS/JavaScript, server-side OpenRouter. No application database. Supabase Auth is optional. GitHub Pages showcase.
 
 ## 2. Commands
 - **Install dependencies:** `python3 -m venv .venv` then `.venv/bin/python -m pip install -r requirements.txt`.
@@ -55,3 +55,13 @@
 - Keep the whole library, dialogs, and save status blocked from replay. Never add resume names, IDs, text, or saved counts to custom event properties.
 - Handle blocked/quota/corrupt storage without claiming success or overwriting unreadable data. Confirm before replacing different workspace text or deleting a save. Limit saves to 20 with names up to 80 characters and text of 30–20,000 characters.
 - Run `node tests/test_resumes.js` for storage lifecycle/failure checks, plus existing UI/analytics checks. Restart the server after adding the explicit `/resumes.js` route.
+
+## Build 3 shipping
+
+1. Use Python 3.13 from `.python-version`. Create a venv and run `python -m pip install -r requirements.txt` in it. Run `python -m unittest discover -s tests -v`, then `node tests/test_app.js`, `node tests/test_analytics.js`, `node tests/test_resumes.js`, and `node --check app/sign-in.js`. Run `pip-audit -r requirements.txt` from a separate audit environment.
+2. Start locally with `python server.py` and check `http://127.0.0.1:8000/health`, the fictional guest workflow, and Account. Keep the real `.env` ignored. In Build 2, an old process served updated HTML but returned 404 for the new analytics routes. After adding or changing Python routes, restart the server and exercise the routes before reporting the feature ready.
+3. After approval, push the reviewed commit and create a single-instance Render Web Service using the Python runtime. Disable auto-deploy. Build command `python -m pip install -r requirements.txt`. Start command `python server.py`. Health check path `/health`. Render supplies `RENDER`, `PORT`, and `RENDER_EXTERNAL_URL`. Use the Render HTTPS URL for initial verification.
+4. Enter `OPENROUTER_API_KEY` in Render's Environment settings with a dedicated key and approved cap. Pin `OPENROUTER_MODEL` to the reviewed model. Leave `RESUMEIQ_TRUST_RENDER_EDGE` unset until the public edge's client identity behavior and ingress isolation have been verified. Until then, public traffic shares one AI quota. Optional Supabase setup is in README.
+5. On the public URL, check `/health`, the home page, relevant private-file 404s, document extraction, and the fictional review. Verify one real AI result and cost in OpenRouter Activity within the approved budget. Verify PostHog events and replay from the Render hostname, including hidden inputs and results. Check Account as a guest and with an approved Supabase test account. Keep public Product Page evidence separate from Render app evidence.
+
+Ask the builder before destructive actions, deletion, database changes, handling secrets or credentials, permissions changes, any spending, billing changes, commits or pushes, and production changes including deployment.

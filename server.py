@@ -1,16 +1,68 @@
-"""ResumeIQ: local-only server with server-side document extraction."""
+"""ResumeIQ HTTP service with server-side document extraction."""
+from collections import deque
+from ipaddress import ip_address, ip_network
 import json
+from math import ceil
 import os
 import re
 import socket
+from threading import Lock
+from time import monotonic
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from resume_files import extract_resume, MAX_FILE_BYTES
 from job_links import fetch_job_description
+from supabase_auth import handle_auth
 
 ROOT = Path(__file__).resolve().parent
+
+
+VISITOR_LIMIT = 2
+VISITOR_WINDOW = 600
+AI_LIMIT = 20
+AI_WINDOW = 86400
+
+
+class ReviewQuota:
+    def __init__(self):
+        self.lock = Lock()
+        self.requests = deque()
+
+    def reserve(self, visitor):
+        with self.lock:
+            now = monotonic()
+            while self.requests and now - self.requests[0][0] >= AI_WINDOW:
+                self.requests.popleft()
+            if len(self.requests) >= AI_LIMIT:
+                return ceil(self.requests[0][0] + AI_WINDOW - now)
+            recent = [timestamp for timestamp, address in self.requests
+                      if address == visitor and now - timestamp < VISITOR_WINDOW]
+            if len(recent) >= VISITOR_LIMIT:
+                return ceil(recent[0] + VISITOR_WINDOW - now)
+            self.requests.append((now, visitor))
+            return 0
+
+
+review_quota = ReviewQuota()
+
+
+def visitor_identity(peer, headers):
+    if os.environ.get('RENDER') != 'true':
+        return peer
+    # Enable only after confirming the Render edge overwrites this field
+    # and the service is reachable exclusively through that edge.
+    if os.environ.get('RESUMEIQ_TRUST_RENDER_EDGE') == '1':
+        addresses = headers.get_all('CF-Connecting-IP', [])
+        if len(addresses) == 1:
+            try:
+                address = ip_address(addresses[0])
+                if address.is_global and '%' not in addresses[0]:
+                    return str(ip_network((address, 64), strict=False)) if address.version == 6 else str(address)
+            except ValueError:
+                pass
+    return 'render-shared'
 
 
 def load_env():
@@ -94,22 +146,39 @@ def ai_review(resume, job, linkedin_text=''):
         raise RuntimeError(messages.get(exc.code, 'OpenRouter request failed (HTTP {}). Check the model and provider status.'.format(exc.code))) from None
     except (urllib.error.URLError, socket.timeout, TimeoutError):
         raise RuntimeError('Could not reach OpenRouter within 60 seconds. Check your connection and try again.') from None
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (ValueError, KeyError, IndexError, TypeError, RecursionError):
         raise RuntimeError('The model returned an invalid analysis. Please try again; this response was not displayed.') from None
 
 
 class Handler(BaseHTTPRequestHandler):
     # Explicit routes prevent serving .env or other repository files.
-    def send(self, status, body, content_type='application/json'):
+    def send(self, status, body, content_type='application/json', retry_after=None, cookies=()):
         data = json.dumps(body).encode() if content_type == 'application/json' else body
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        if retry_after is not None:
+            self.send_header('Retry-After', str(retry_after))
+        for cookie in cookies:
+            self.send_header('Set-Cookie', cookie)
         self.end_headers()
         self.wfile.write(data)
 
+    def auth_response(self, action, data=None, origin=''):
+        status, body, cookies = handle_auth(
+            self.command, action, data, self.headers.get('Cookie', ''),
+            os.environ.get('RENDER') == 'true', origin,
+        )
+        return self.send(status, body, cookies=cookies)
+
     def do_GET(self):
+        if self.path.startswith('/sign-in?'):
+            self.path = '/sign-in'
+        if self.path == '/api/auth/status':
+            return self.auth_response('status')
+        if self.path == '/health':
+            return self.send(200, {'status': 'ok'})
         if self.path == '/api/status':
             return self.send(200, {'ai_configured': bool(configured_key())})
         analytics_routes = {
@@ -118,17 +187,36 @@ class Handler(BaseHTTPRequestHandler):
         }
         if self.path in analytics_routes:
             return self.send(200, (ROOT / 'docs' / 'assets' / analytics_routes[self.path]).read_bytes(), 'text/javascript; charset=utf-8')
-        routes = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/resumes.js': ('resumes.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
+        routes = {'/sign-in': ('sign-in.html', 'text/html; charset=utf-8'), '/sign-in.js': ('sign-in.js', 'text/javascript; charset=utf-8'), '/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/resumes.js': ('resumes.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
         if self.path not in routes:
             return self.send(404, {'error': 'Not found'})
         name, kind = routes[self.path]
         self.send(200, (ROOT / 'app' / name).read_bytes(), kind)
 
     def do_POST(self):
-        if self.path not in ('/api/analyze', '/api/extract', '/api/job-description'):
+        auth_routes = {'/api/auth/send-link': 'send-link', '/api/auth/exchange': 'exchange', '/api/auth/sign-out': 'sign-out'}
+        auth_action = auth_routes.get(self.path)
+        if not auth_action and self.path not in ('/api/analyze', '/api/extract', '/api/job-description'):
             return self.send(404, {'error': 'Not found'})
-        if self.headers.get('Origin') not in (None, 'http://' + self.headers.get('Host', '')):
+        if os.environ.get('RENDER') == 'true':
+            allowed_origin = os.environ.get('RENDER_EXTERNAL_URL', '').rstrip('/')
+        else:
+            allowed_origin = 'http://' + self.headers.get('Host', '')
+        if self.headers.get('Origin') not in (None, allowed_origin):
             return self.send(403, {'error': 'Cross-origin request rejected'})
+        if auth_action:
+            if not allowed_origin or self.headers.get('Origin') != allowed_origin:
+                return self.send(403, {'error': 'Cross-origin request rejected'})
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 4096:
+                    raise ValueError
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                return self.send(400, {'error': 'Invalid sign-in request'})
+            return self.auth_response(auth_action, data, allowed_origin)
         if self.path == '/api/job-description':
             try:
                 length = int(self.headers.get('Content-Length', '0'))
@@ -139,9 +227,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Enter a public job-posting URL.')
                 text = fetch_job_description(data.get('url'))
                 return self.send(200, {'text': text})
-            except (UnicodeError, ValueError) as exc:
-                message = str(exc) if type(exc) is ValueError else 'Enter a public job-posting URL.'
-                return self.send(400, {'error': message})
+            except (json.JSONDecodeError, UnicodeError, RecursionError):
+                return self.send(400, {'error': 'Enter a public job-posting URL.'})
+            except ValueError as exc:
+                return self.send(400, {'error': str(exc)})
         if self.path == '/api/extract':
             try:
                 length = int(self.headers.get('Content-Length', '0'))
@@ -159,7 +248,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError('Expected a JSON object')
             for field in ('resume', 'job_description'):
-                if not isinstance(data.get(field), str) or not 30 <= len(data[field].strip()) <= 20000:
+                text = data.get(field)
+                if not isinstance(text, str) or len(text) > 20000 or len(text.strip()) < 30:
                     raise ValueError('Each text must contain 30–20,000 characters.')
             mode = data.get('mode', 'ai')
             if mode not in ('ai', 'local'):
@@ -168,10 +258,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(linkedin_text, str) or len(linkedin_text) > 20000:
                 raise ValueError('Invalid LinkedIn text')
             linkedin_text = linkedin_text.strip()
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):
             return self.send(400, {'error': 'Enter valid JSON with resume and job description texts of 30–20,000 characters each, optional LinkedIn text up to 20,000 characters, and mode ai or local.'})
         try:
             if mode == 'ai':
+                if configured_key():
+                    retry_after = review_quota.reserve(visitor_identity(self.client_address[0], self.headers))
+                    if retry_after:
+                        return self.send(429, {'error': 'AI review limit reached. Try again later or choose Non-AI keyword comparison.'}, retry_after=retry_after)
                 result, model = ai_review(data['resume'], data['job_description'], linkedin_text)
                 label = 'AI analysis · ' + model
             else:
@@ -189,5 +283,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     load_env()
-    print('ResumeIQ: http://127.0.0.1:8000 (Ctrl+C to stop)', flush=True)
-    ThreadingHTTPServer(('127.0.0.1', 8000), Handler).serve_forever()
+    host = '0.0.0.0' if os.environ.get('RENDER') == 'true' else '127.0.0.1'
+    port = int(os.environ.get('PORT', 8000))
+    print(f'ResumeIQ listening on {host}:{port}', flush=True)
+    ThreadingHTTPServer((host, port), Handler).serve_forever()

@@ -10,7 +10,7 @@ Applying to jobs has never been more stressful. Each job needing a personally ta
 
 ## Run locally
 
-Python 3.8+ is required. In Terminal, install PDF support into a project virtual environment:
+Python 3.10+ is required. In Terminal, install PDF support into a project virtual environment:
 
 ```bash
 cd /Users/meherseera/Desktop/mss9540-ResumeIQ
@@ -160,3 +160,18 @@ Submit the published Product Page and [repository URL](https://github.com/buildi
 - `AGENTS.md`, `Intent.md`, `Plan.md`: rules, intent, architecture and risks.
 
 API reference: [OpenRouter chat completions](https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request).
+
+## Build 3 deployment and optional Supabase Auth
+
+Use Python 3.13 for a fresh virtual environment. The pinned PDF parser requires Python 3.10 or newer. See [AGENTS.md](AGENTS.md) for Render commands and [SECURITY.md](SECURITY.md) for checks and limitations.
+
+The Account page is optional. The guest workflow is available without a Supabase project. To enable email-link sign-in:
+
+1. In your Supabase project, enable the Email provider. Keep the default Magic Link template. In Authentication → URL Configuration, add `http://127.0.0.1:8000/sign-in` to Redirect URLs and add the exact Render HTTPS `/sign-in` URL when deploying. Allow email signups if new testers should be able to create accounts.
+2. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in your ignored local `.env` or the approved Render service environment and restart. Use the hosted project URL and its publishable key. The app communicates with Supabase over HTTPS from Python.
+3. Supabase's default mail service is restricted to authorized project-team addresses. Set up custom SMTP before inviting other classmates. Review Supabase's email limits and abuse protections before enabling public signups.
+4. Open **Account**, request a link, open it in the browser that requested it, revisit Account to check the session, then sign out. The guest workspace should work throughout.
+
+Supabase Auth stores account identities. ResumeIQ has no application database, profile tables, or synced resumes. Account sessions last up to one hour. Account emails, authorization codes, and tokens are excluded from PostHog because the Account page loads no analytics script and auth uses a path-scoped HttpOnly cookie. Use different browser profiles if multiple people share a device and want separate saved resumes.
+
+[Supabase email OTP setup](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
