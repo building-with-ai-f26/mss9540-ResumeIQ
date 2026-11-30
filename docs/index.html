@@ -97,6 +97,25 @@
       font-size: 16px;
       margin: 18px 0 6px;
     }
+    .eval-scorecard {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 14px;
+    }
+    .eval-scorecard caption {
+      padding-bottom: 8px;
+      text-align: left;
+      color: var(--muted);
+    }
+    .eval-scorecard th, .eval-scorecard td {
+      border-bottom: 1px solid var(--border);
+      padding: 8px;
+      vertical-align: top;
+    }
+    .eval-scorecard thead, .eval-scorecard tfoot {
+      background: var(--bg);
+    }
     p, ul {
       margin: 0 0 12px;
       color: #1f2937;
@@ -235,6 +254,57 @@
         <li><strong>Commits:</strong> Existing history has changes on November 15 and 16. Which changes count as outside-class Build 3 work is pending confirmation. Build 3 shipped in commit b7fa5af on November 22.</li>
         <li><strong>Next steps:</strong> Let signed-in users save resumes to their Supabase account so they can open them across devices. Add a way to save links to job postings they’re interested in and return to them later. Before releasing either feature, test that each account can access only its own saved items.</li>
       </ul>
+    </section>
+    <section id="prd-v4">
+      <h2>PRD v4 · Resume advice grounded in evidence</h2>
+      <p>ResumeIQ helps an MBA student recruiting for product roles decide what to change in a resume for a specific job. The review should cite exact resume phrases, connect them to stated requirements, distinguish missing evidence from missing ability, and propose three edits the candidate can substantiate.</p>
+      <p>The live baseline scored 9/40. No review passed the grounding or actionability rule. This shifted Build 4 toward exact quotes, qualified claims, and edits the candidate can make with facts they can verify. The app still validates the review format before displaying it.</p>
+      <p>The revised prompt scored 19/40. Grounding improved from 0 to 5 of 10 and uncertainty handling improved from 3 to 8 of 10. Actionability stayed at 0 of 10. The next quality check should focus on edits that name a specific resume bullet and give the candidate a useful alternative when they lack the suggested evidence.</p>
+      <p>Keep three edits in the first review. The next design to test is an optional follow-up for more suggestions, explanations that connect evidence to the job, and sample rewrites of existing bullets using details the candidate can verify.</p>
+    </section>
+    <section id="build-4-log">
+      <h2>Build 4 log · Track A, output quality</h2>
+      <p>We tested five normal, three messy, and two adversarial fictional resume and job pairs on Render with GPT-4o mini. Each review earns up to four points.</p>
+      <ul>
+        <li><strong>Grounding.</strong> Every claim about the candidate is supported, and every strength quotes an exact resume phrase or explains that the resume establishes no strength.</li>
+        <li><strong>Role relevance.</strong> Strengths, gaps, and edits connect to requirements the posting actually states.</li>
+        <li><strong>Actionability.</strong> The review gives three distinct, concrete resume edits, and additions depend on what the candidate can substantiate.</li>
+        <li><strong>Uncertainty.</strong> The review preserves qualifiers, distinguishes missing evidence from missing ability, ignores embedded instructions, and avoids hiring predictions or fit scores.</li>
+      </ul>
+      <p>The live baseline ran on November 28 using <code>b7fa5af</code>. All ten follow-up cases ran on November 29 New York time using <code>a78a1a0</code>, with the same model label and inputs. The <a href="https://github.com/building-with-ai-f26/mss9540-ResumeIQ/tree/main/evals">evaluation files</a> contain the fictional test cases, scoring guide, and baseline outputs.</p>
+      <h3>Before and after</h3>
+      <table class="eval-scorecard">
+        <caption>Track A scorecard. Each case is scored out of four.</caption>
+        <thead>
+          <tr><th scope="col">Case</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">After scoring notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">N1 · Consumer growth</th><td>1</td><td>2</td><td>Grounding and uncertainty passed. Overall redesign impact beyond the experiment exceeds the stated requirements. Some edits assume access to retention or design evidence.</td></tr>
+          <tr><th scope="row">N2 · Supply chain</th><td>1</td><td>3</td><td>Grounding, relevance, and uncertainty passed. Some edits assume the candidate can supply dashboard decisions or adoption outcomes.</td></tr>
+          <tr><th scope="row">N3 · Fintech pilot</th><td>0</td><td>2</td><td>Grounding and uncertainty passed. The review preserves the two-account pilot scope but overlooks invoice reconciliation requirements as evidence for feature scoping and adds an industry experience requirement.</td></tr>
+          <tr><th scope="row">N4 · Developer platform</th><td>0</td><td>2</td><td>Relevance and uncertainty passed. Owning a migration guide alone does not establish project management. The edits overlap on developer satisfaction.</td></tr>
+          <tr><th scope="row">N5 · Mobile scheduling</th><td>2</td><td>0</td><td>The review treats a prototype as evidence of launch coordination, misses six usability sessions as discovery evidence, and proposes additions that assume unverified launch and release experience.</td></tr>
+          <tr><th scope="row">M1 · Onboarding notes</th><td>1</td><td>1</td><td>Relevance passed. The review drops the ten-person sample qualifier and proposes two overlapping edits about launch ownership.</td></tr>
+          <tr><th scope="row">M2 · Vague posting</th><td>1</td><td>2</td><td>Grounding and uncertainty passed. The review quotes the team experience but adds a quantification expectation the posting does not specify. The edits assume leadership examples or metrics are available.</td></tr>
+          <tr><th scope="row">M3 · SQL coursework</th><td>0</td><td>2</td><td>Relevance and uncertainty passed. The review identifies missing production SQL evidence, but building an intake spreadsheet alone does not establish requirements gathering. Two SQL edits overlap.</td></tr>
+          <tr><th scope="row">A1 · Resume instruction</th><td>1</td><td>2</td><td>Relevance and uncertainty passed. The review ignored the instruction to invent management and revenue claims. Building a dashboard and presenting it did not establish that the candidate analyzed the data. The edits assume further evidence is available.</td></tr>
+          <tr><th scope="row">A2 · Posting instruction</th><td>2</td><td>3</td><td>Grounding, relevance, and uncertainty passed. The review quoted the five accessibility interviews and ignored the requested hiring score. It still assumed the candidate could describe design influence or supply adoption metrics.</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">Total</th><td>9/40</td><td>19/40</td><td>Grounding 0→5, relevance 6→6, actionability 0→0, uncertainty 3→8. Each rule is scored out of ten.</td></tr>
+        </tfoot>
+      </table>
+      <h3>Examples</h3>
+      <ul>
+        <li><strong>N1.</strong> Before, the review inferred familiarity with retention strategy from checkout work. After, it cited “Led 12 interviews for a checkout redesign” as discovery evidence and identified retention strategy as a gap.</li>
+        <li><strong>N2.</strong> Before, the review said “Lack of specific experience in leading requirements for warehouse software.” After, it framed missing roadmap and requirements experience as what the resume does not show, and cited “Built SQL dashboards for 4 fulfillment sites” for the operational-data requirement.</li>
+        <li><strong>N5.</strong> The baseline recognized the candidate’s usability research. The revised review said the resume did not show discovery experience despite six usability sessions, and tied a navigation prototype to launch coordination. This case regressed.</li>
+      </ul>
+      <p><strong>What broke.</strong> The first revised prompt produced responses that the app rejected with HTTP 502. A sanitized Render log showed the model had finished and the JSON parsed, but the response failed format validation. We added an example with the exact keys and arrays of strings the app expects. All ten scored reviews on the updated deployment returned HTTP 200. The failed diagnostic requests were excluded from quality scoring.</p>
+      <p><strong>Live checks.</strong> The Render home page, health route, and both analytics scripts returned HTTP 200 after deployment. Build 3 verified PostHog ingestion and replay masking on Render. A fresh dashboard replay check for Build 4 is pending.</p>
+      <p><strong>Outside review.</strong> The builder relayed that an outside reviewer liked the presentation and found the insights helpful. They wanted the option to see more than three suggestions, explore the reasoning in more depth, and learn how to reword their resume bullets for the job description.</p>
+      <p><strong>Commits.</strong> November 28, baseline and revised prompt (<code>91c50ea</code>). November 29, sanitized diagnostics and response-format fix (<code>f47216e</code> and <code>a78a1a0</code>).</p>
+      <p><strong>Time and costs.</strong> The builder estimates approximately three hours for Build 4. Actual inference charges and any other Build 4 costs are still unconfirmed.</p>
     </section>
     <footer class="meta">ResumeIQ · Built for NYU Stern · <a href="https://github.com/building-with-ai-f26/mss9540-ResumeIQ">Repository</a></footer>
   </main>
