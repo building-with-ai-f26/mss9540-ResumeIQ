@@ -189,7 +189,7 @@
       <h3>Hosting, accounts, and privacy</h3>
       <p>Render is the planned Python host for the app and its same-origin API. GitHub Pages hosts this Product Page. The app runs locally on loopback and binds to the assigned port behind Render HTTPS in production. A health check reports process readiness without calling a provider. Render deployed commit b7fa5af on November 22, 2026. The builder successfully ran an AI review on the public app using a resume and job description. <a href="https://mss9540-resumeiq.onrender.com/">Open ResumeIQ</a>.</p>
       <p>There is no application database. Optional Supabase Auth can send sign-in links and store account identities. Guest review remains available, and saved resume text stays in the browser profile. Python sends AI review inputs to OpenRouter and keeps the key server-side. PostHog blocks document fields and results from replay. The Account page excludes analytics.</p>
-      <p>The app permits two AI attempts per ten minutes per limiter identity and twenty per day per process. Render uses a shared quota until trusted client IP handling is verified. Counters reset on restart and are independent across instances. A dedicated OpenRouter key with a monthly credit limit provides a provider-side spending control.</p>
+      <p>The app permits two AI attempts per ten minutes per visitor network and twenty per day per process. On Render, the app uses the client address supplied by the public edge. Requests without a usable edge address share a quota. Counters reset on restart and are independent across instances. A dedicated OpenRouter key has a $5 non-renewing credit limit.</p>
       <h3>Simple architecture and main risk</h3>
       <p>The browser sends PDF/.docx uploads to <code>/api/extract</code>; Python extracts text in memory into an editable preview. On Analyze, the browser sends the resume, job description, and optional LinkedIn text to <code>/api/analyze</code>. Python validates the inputs, calls OpenRouter, validates the response shape, and returns the result for safe rendering with <code>textContent</code>. The key stays on the server. No server database or server-side resume history. The local app can explicitly save named resume text in browser local storage; original files, jobs, and LinkedIn text are not saved. In non-AI mode, the Python server performs a local keyword comparison without sending documents to an external service.</p>
       <p><strong>Biggest risk:</strong> Advice may encourage unsupported resume claims or incorrectly present experience already in the resume as new LinkedIn evidence. The prompt requests source-specific evidence and truthful additions; the user confirms claims before editing. Schema checks verify structure, not truth or semantic accuracy.</p>
@@ -254,6 +254,15 @@
         <li><strong>Commits:</strong> Existing history has changes on November 15 and 16. Which changes count as outside-class Build 3 work is pending confirmation. Build 3 shipped in commit b7fa5af on November 22.</li>
         <li><strong>Next steps:</strong> Let signed-in users save resumes to their Supabase account so they can open them across devices. Add a way to save links to job postings they’re interested in and return to them later. Before releasing either feature, test that each account can access only its own saved items.</li>
       </ul>
+    </section>
+    <section id="build-3-follow-up">
+      <h2>Build 3 follow-up · Per-visitor quotas and PostHog</h2>
+      <p>On November 30, ResumeIQ enabled per-visitor AI quotas on Render. A 30-request audit using fictional inputs returned two successful reviews and 28 HTTP 429 responses. The final Retry-After was 590 seconds. The builder also completed a fictional AI review on cellular with Wi-Fi off. Actual OpenRouter charges for the follow-up are unconfirmed.</p>
+      <p><a href="https://github.com/building-with-ai-f26/mss9540-ResumeIQ/blob/main/SECURITY.md">Read the security audit and quota evidence</a>.</p>
+      <figure style="margin:20px 0">
+        <a href="assets/build-3-posthog-render.png"><img src="assets/build-3-posthog-render.png" width="2880" height="1800" style="width:100%;height:auto;border:1px solid var(--border);border-radius:8px" alt="PostHog Activity filtered to the Render app hostname, showing Pageview and ui_clicked events."></a>
+        <figcaption class="meta">PostHog Activity for the live Render app, captured November 30, 2026. Click to see the full-size screenshot.</figcaption>
+      </figure>
     </section>
     <section id="prd-v4">
       <h2>PRD v4 · Resume advice grounded in evidence</h2>

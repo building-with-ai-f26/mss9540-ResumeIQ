@@ -11,7 +11,7 @@
 | Secrets in source and Git history | PASS for the local scan. Scanned tracked files, current additions, Git objects reachable from refs, and static frontend assets for the six requested credential prefixes and exact configured values from ignored environment files. Only known placeholder/test prefix hits were found. No exact configured value was found. Values were never printed. |
 | Private files | PASS in simulated handler checks. Only allowlisted files are served. Environment files, source, and Git metadata return 404. On Render, five private paths returned HTTP 404 in the live scan. |
 | AI quota | PASS in mocked handler checks. Thirty requests from one identity yielded two provider calls and twenty-eight 429 responses with Retry-After. A separate clock-controlled test verifies the process-wide limit and expiry. The builder approved up to $0.01 in OpenRouter usage. The initial live attempt produced one HTTP 200 and one HTTP 429 with Retry-After: 423 seconds. OpenRouter Logs showed three short GPT-4o-mini requests matching the audit inputs, totaling $0.000376 across the attempts. The full live audit passed with two HTTP 200 responses and 28 HTTP 429 responses. The final Retry-After was 592 seconds. The two successful requests in that run cost $0.000252 combined. |
-| Client identity | PASS for safe defaults by code review. Local mode uses the TCP peer, and Render defaults to one fixed shared bucket. Individual Render visitor quotas require verified edge identity and ingress isolation before enabling the opt-in. Proxy behavior is NOT YET VERIFIED. |
+| Client identity | PASS in the November 30 follow-up. Render uses the public edge's client address with the opt-in enabled. The audit hit the quota from one network, and the builder reported a successful fictional review over cellular with Wi-Fi off. Local mode uses the TCP peer. |
 | JSON, limits and CORS | PASS in simulated handler checks. Malformed JSON and oversized analyze bodies are rejected, empty uploads return 413, and foreign origins are rejected. Account writes require the exact app origin. |
 | Upload isolation | PASS for local extraction and HTTP tests using pypdf 7.1.1. Files stay in memory. Uploads use a 5 MiB cap, 20-page PDF cap, DOCX XML size cap, and text cap. DOCX parsing rejects document type declarations. PDF parser diagnostics are suppressed and unexpected parser errors use fixed user-facing text. |
 | Prompt injection | Reviewed the existing system instruction and separate untrusted user payload. The model receives no credentials and has no tools. Output structure is validated and fields render as text. Resistance to misleading advice from a real model is NOT YET VERIFIED. |
@@ -32,9 +32,17 @@ PASS
 
 [Original Terminal screenshot](docs/assets/build-3-rate-limit.png). Use this PNG for the Icerynk security-test attachment.
 
+### Per-visitor quota follow-up
+
+Render documents that its public edge overwrites incoming `CF-Connecting-IP` with the client address. The builder’s Render dashboard shows this service uses a Free instance, and Render documents that Free web services cannot receive private-network traffic. These platform properties support the existing opt-in on the public `onrender.com` deployment. [Render client identity guidance](https://render.com/articles/host-pocketbase-on-render) · [Free service ingress limits](https://render.com/docs/free#other-limitations).
+
+A local check with mocked Render headers admitted two requests from visitor A, rejected the next 28 from A, and admitted a request from visitor B while A remained limited. A private address used the shared bucket.
+
+On November 30, 2026, the builder deployed with `RESUMEIQ_TRUST_RENDER_EDGE=1` and approved an OpenRouter budget of $0.01 for the audit. The repeated live audit used fictional inputs and returned HTTP 200 twice and HTTP 429 twenty-eight times, with a final Retry-After of 590 seconds. During the follow-up, the builder reported a successful fictional AI review over cellular with Wi-Fi off. The actual OpenRouter charges for this follow-up are unverified.
+
 ## Fixes and remaining issues
 
-- Added server-side admission before paid OpenRouter calls, a process-wide ceiling, and a `Retry-After` response. The Render deployment currently uses a shared limiter identity. Distinct visitor quotas on Render remain unverified.
+- Added server-side admission before paid OpenRouter calls, a process-wide ceiling, and a `Retry-After` response. Enabled the documented public edge identity on Render on November 30 and checked quota behavior from two networks. Requests without a usable edge address use the shared bucket.
 - Updated the PDF parser, stopped parser diagnostics from logging uploaded bytes, and made DOCX parsing reject document type declarations. The dependency audit and all 29 Python tests passed.
 - Verified the deployed guest AI review and PostHog masking with builder evidence. The public asset scan passed. Live Supabase sign-in remains pending. Account A/Account B data isolation has no application records to test because accounts do not own any server-stored ResumeIQ data.
 - The builder verified a $5 credit limit with no reset on the dedicated ResumeIQ key and chose to keep it non-renewing. The assignment’s monthly-reset setting and an account-wide monthly cap remain unverified.
