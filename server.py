@@ -20,7 +20,7 @@ from supabase_auth import handle_auth
 ROOT = Path(__file__).resolve().parent
 
 
-VISITOR_LIMIT = 2
+VISITOR_LIMIT = 3
 VISITOR_WINDOW = 600
 AI_LIMIT = 20
 AI_WINDOW = 86400

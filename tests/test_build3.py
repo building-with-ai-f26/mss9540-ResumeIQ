@@ -40,14 +40,14 @@ class HandlerTests(unittest.TestCase):
 
     @patch.dict(os.environ, {'RENDER': '', 'OPENROUTER_API_KEY': 'mock-only'})
     @patch('server.ai_review', return_value=({}, 'mock'))
-    def test_thirty_reviews_reserve_at_most_two_paid_calls(self, review):
+    def test_thirty_reviews_reserve_at_most_three_paid_calls(self, review):
         body = json.dumps({'resume': 'Fictional intern summarized product feedback.',
                            'job_description': 'Product intern summarizes feedback and writes reports.'}).encode()
         with patch('server.review_quota', ReviewQuota()):
             responses = [self.request('POST', '/api/analyze', body) for _ in range(30)]
-        self.assertEqual([status for status, _, _ in responses], [200] * 2 + [429] * 28)
-        self.assertEqual(review.call_count, 2)
-        for _, headers, body in responses[2:]:
+        self.assertEqual([status for status, _, _ in responses], [200] * 3 + [429] * 27)
+        self.assertEqual(review.call_count, 3)
+        for _, headers, body in responses[3:]:
             self.assertGreater(int(headers['Retry-After']), 0)
             self.assertIn('AI review limit reached', json.loads(body)['error'])
 
@@ -69,7 +69,8 @@ class HandlerTests(unittest.TestCase):
         def model_response(content):
             return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(content)}}]}).encode())
 
-        provider.side_effect = [model_response(result), model_response({'answer': 'Start with the research bullet.'})]
+        provider.side_effect = [model_response(result), model_response({'answer': 'Start with the research bullet.'}),
+                                model_response(result)]
         chat = dict(inputs, review=result, question='Where should I start?')
         def ask(payload, **headers):
             return self.request('POST', '/api/follow-up', json.dumps(payload).encode(), **headers)
@@ -83,10 +84,11 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual((status, json.loads(body)), (200, {'answer': 'Start with the research bullet.'}))
             request = json.loads(provider.call_args.args[0].data)
             self.assertEqual(json.loads(request['messages'][1]['content'])['review'], result)
+            self.assertEqual(self.request('POST', '/api/analyze', json.dumps(inputs).encode())[0], 200)
             status, headers, _ = ask(chat)
             self.assertEqual(status, 429)
             self.assertGreater(int(headers['Retry-After']), 0)
-            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(provider.call_count, 3)
 
     @patch.dict(os.environ, {'RENDER': '', 'SUPABASE_URL': '', 'SUPABASE_PUBLISHABLE_KEY': ''})
     def test_health_account_guest_and_private_file_routes(self):
