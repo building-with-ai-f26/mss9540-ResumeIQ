@@ -38,12 +38,18 @@ function boot(existing = null, blocked = false) {
     get, data, window,
     get writes() { return writes; },
     set failWrites(value) { failWrites = value; },
-    navigate() { window.location.hash = '#saved-resumes'; listeners.hashchange(); },
+    navigate(hash = '#saved-resumes') { window.location.hash = hash; listeners.hashchange(); },
     save(name) { get('resume').value = text; get('save-resume').fire('click'); get('resume-name').value = name; get('resume-name-form').fire('submit'); },
     action(label) { const row = get('saved-resumes-list').children[0]; return row.children[1].children.find(button => button.textContent === label); }
   };
 }
 const run = boot();
+run.navigate('');
+assert.equal(run.get('welcome-view').hidden, false);
+assert.equal(run.get('app-shell').hidden, true);
+run.navigate('#workspace');
+assert.equal(run.get('welcome-view').hidden, true);
+assert.equal(run.get('workspace-view').hidden, false);
 assert.equal(run.writes, 0); // No autosave or storage write on load.
 run.get('resume').value = 'short'; run.get('save-resume').fire('click');
 assert.equal(run.get('save-resume-status').dataset.state, 'error');
@@ -58,11 +64,23 @@ run.navigate();
 assert.equal(run.get('workspace-view').hidden, true);
 assert.equal(run.get('saved-resumes-view').hidden, false);
 assert.equal(run.get('saved-resumes-list').children[0].children[0].children[0].textContent, stored.resumes[0].name);
-run.action('Rename').fire('click');
-run.get('resume-name').value = 'PM application'; run.get('resume-name-form').fire('submit');
+run.action('Edit').fire('click');
+assert.equal(run.get('saved-resume-text').value, text);
+run.get('saved-resume-text').value = 'too short';
+run.get('resume-name-form').fire('submit');
+assert.equal(run.get('resume-name-status').dataset.state, 'error');
+assert.equal(run.writes, 1);
+run.get('resume-name-cancel').fire('click');
+assert.equal(JSON.parse(run.data.get(key)).resumes[0].text, text);
+run.action('Edit').fire('click');
+const editedText = text + ' Added a fictional project result.';
+run.get('resume-name').value = 'PM application';
+run.get('saved-resume-text').value = editedText;
+run.get('resume-name-form').fire('submit');
 stored = JSON.parse(run.data.get(key));
+assert.equal(stored.resumes.length, 1);
 assert.equal(stored.resumes[0].name, 'PM application');
-assert.equal(stored.resumes[0].text, text);
+assert.equal(stored.resumes[0].text, editedText);
 run.get('resume').value = 'Different unsaved fictional resume content';
 run.get('job').value = 'Keep this job'; run.get('linkedin-text').value = 'Keep this profile';
 run.action('Open').fire('click');
@@ -71,7 +89,7 @@ assert.equal(run.get('resume').value, 'Different unsaved fictional resume conten
 run.get('resume-confirm-cancel').fire('click');
 assert.equal(run.get('resume').value, 'Different unsaved fictional resume content');
 run.action('Open').fire('click'); run.get('resume-confirm-action').fire('click');
-assert.equal(run.get('resume').value, text);
+assert.equal(run.get('resume').value, editedText);
 assert.equal(run.get('resume-editor').open, true);
 assert.equal(run.get('job').value, 'Keep this job');
 assert.equal(run.get('linkedin-text').value, 'Keep this profile');
@@ -100,4 +118,4 @@ const full = boot(JSON.stringify({version: 1, resumes: Array.from({length:20}, (
 full.save('Extra');
 assert.equal(full.writes, 0);
 assert.ok(full.get('resume-name-status').textContent.includes('20 resumes'));
-console.log('Saved-resume tests passed: explicit saves, reload persistence, safe names, rename, replace confirmation, deletion, quota/blocked/corrupt storage, and limits.');
+console.log('Saved-resume tests passed: explicit saves, in-place editing, cancel, reload persistence, replace confirmation, deletion, storage failures, and limits.');

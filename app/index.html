@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Workspace · ResumeIQ</title>
+  <title>ResumeIQ · Give your resume an IQ boost</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/posthog-config.js" defer></script>
   <script src="/analytics.js" defer></script>
@@ -12,16 +12,38 @@
 </head>
 <body data-analytics-surface="local_app">
   <a class="skip-link" href="#workspace">Skip to workspace</a>
-  <aside class="sidebar" aria-label="Workspace sidebar">
+  <div id="welcome-view" class="welcome">
+    <header class="welcome-header">
+      <a class="brand" href="/" aria-label="ResumeIQ home"><span class="brand-mark" aria-hidden="true">R<span>✦</span></span>Resume<span class="brand-iq">IQ</span></a>
+    </header>
+    <main class="welcome-main" aria-labelledby="welcome-heading">
+      <div class="welcome-copy">
+        <h1 id="welcome-heading" tabindex="-1">Give your resume an <em>IQ boost.</em></h1>
+        <p>Found a role you’re excited about? See where your resume already makes a strong case and what to sharpen before you apply.</p>
+        <a id="welcome-start" class="welcome-cta" href="#workspace" data-analytics-action="open_workspace">Optimize my resume <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="welcome-photo">
+        <img src="/welcome.jpg" width="1000" height="1250" alt="A woman revising her resume at a sunlit desk">
+      </div>
+    </main>
+  </div>
+  <aside id="app-sidebar" class="sidebar" aria-label="Workspace sidebar" hidden>
     <a class="brand" href="/" aria-label="ResumeIQ home"><span class="brand-mark" aria-hidden="true">R<span>✦</span></span>Resume<span class="brand-iq">IQ</span></a>
-    <nav aria-label="Main navigation"><a id="workspace-nav" class="nav-link active" href="#workspace" aria-current="page">Workspace</a><a id="saved-resumes-nav" class="nav-link" href="#saved-resumes">Saved resumes</a><a class="nav-link" href="/sign-in">Account</a></nav>
+    <nav aria-label="Main navigation"><a id="workspace-nav" class="nav-link active" href="#workspace" aria-current="page">Workspace</a><a id="saved-resumes-nav" class="nav-link" href="#saved-resumes">Saved resumes</a></nav>
     <div class="sidebar-note"><p>One role. One focused review.</p><p>Resumes you choose to save stay in this browser.</p></div>
   </aside>
-  <div class="app-shell">
-    <header class="app-bar"><span>Workspace <span class="breadcrumb-separator" aria-hidden="true">/</span> <span id="current-view-label" class="breadcrumb-current">New review</span></span><span class="environment-label">Local workspace</span></header>
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="app-bar"><span>Workspace <span class="breadcrumb-separator" aria-hidden="true">/</span> <span id="current-view-label" class="breadcrumb-current">New review</span></span></header>
     <main id="workspace" tabindex="-1">
       <section id="workspace-view" aria-label="Resume workspace">
-      <header class="workspace-header"><div><h1>Tailor your resume</h1><p>Start with your experience and a job posting.</p></div><button id="sample" type="button" class="secondary" data-analytics-action="load_example">Load fictional example</button></header>
+      <header class="workspace-hero">
+        <div>
+          <h1>Tailor your resume</h1>
+          <p>Add your resume and the job posting to get feedback for this role.</p>
+          <button id="sample" type="button" class="secondary" data-analytics-action="load_example">Try an example</button>
+        </div>
+        <img src="/workspace-desk.jpg" width="840" height="560" alt="" loading="lazy">
+      </header>
       <form id="review-form" aria-busy="false">
         <div class="inputs">
           <section class="panel resume-panel" aria-labelledby="resume-heading">
@@ -62,13 +84,53 @@
       </form>
       <section id="results" hidden aria-labelledby="results-heading">
         <header class="results-header"><div><h2 id="results-heading">Your review</h2><p>Use the suggestions below to edit your resume. Confirm every claim.</p></div><p id="result-label" class="result-source"></p></header>
-        <div class="results-layout"><article class="panel improvement-card"><header class="panel-heading"><h3>Three improvements</h3><p>Prioritize these edits for this role.</p></header><ol id="improvements"></ol></article><div class="evidence-stack"><article class="panel strength-card"><header class="panel-heading"><h3>Strengths</h3></header><ul id="strengths"></ul></article><article class="panel evidence-card"><header class="panel-heading"><h3>Missing evidence</h3></header><ul id="missing_evidence"></ul></article></div></div>
+        <div class="results-layout"><article class="panel improvement-card"><header class="panel-heading"><h3>Suggested edits</h3><p>Start with the changes most relevant to this role.</p></header><ol id="improvements"></ol></article><div class="evidence-stack"><article class="panel strength-card"><header class="panel-heading"><h3>Strengths</h3></header><ul id="strengths"></ul></article><article class="panel evidence-card"><header class="panel-heading"><h3>Missing evidence</h3></header><ul id="missing_evidence"></ul></article></div></div>
         <article id="linkedin-results" class="panel linkedin-results" hidden><header class="panel-heading"><h3>Additional LinkedIn evidence</h3><p>Relevant profile experience that may be missing from your resume.</p></header><ul id="linkedin-opportunities"></ul><p class="field-hint">Based only on the profile text you supplied. Confirm each claim before using it.</p></article>
         <p class="results-note">Missing evidence does not mean missing ability. Only add experience and metrics you can support.</p>
+        <button id="edit-reviewed-resume" class="primary" type="button" aria-controls="revision-panel" aria-expanded="false">Edit my resume</button>
+        <section id="revision-panel" class="panel revision-panel" hidden aria-labelledby="revision-heading">
+          <header class="panel-heading"><h3 id="revision-heading">Revise your resume</h3><p>Work through the feedback, then review your draft against the same job.</p></header>
+          <form id="revision-form">
+            <div class="revision-layout">
+              <div><label for="revision-text">Resume draft</label><textarea id="revision-text" required minlength="30" maxlength="20000"></textarea></div>
+              <div><h4>Feedback for this draft</h4><ul id="revision-suggestions"></ul><p id="revision-help" class="field-hint" hidden>Select a bullet in your draft, then choose <strong>Help me rewrite this</strong>.</p></div>
+            </div>
+            <section id="inline-rewrite" class="inline-rewrite" hidden aria-labelledby="inline-rewrite-heading">
+              <h4 id="inline-rewrite-heading">Compare your bullet</h4>
+              <div class="rewrite-comparison">
+                <div><strong>Original</strong><p id="rewrite-original"></p></div>
+                <div><label for="rewrite-text">Suggested rewrite</label><textarea id="rewrite-text" maxlength="1000"></textarea></div>
+              </div>
+              <p id="rewrite-explanation" class="field-hint"></p>
+              <button id="rewrite-apply" class="primary" type="button">Use rewrite</button>
+              <button id="rewrite-dismiss" class="secondary" type="button">Keep mine</button>
+            </section>
+            <button id="revision-submit" class="primary" type="submit">Review revised resume</button>
+            <p id="revision-status" class="feedback" role="status"></p>
+          </form>
+        </section>
+        <article id="review-chat" class="panel review-chat ph-no-capture" hidden aria-labelledby="chat-heading">
+          <header class="panel-heading">
+            <h3 id="chat-heading">Ask about this review</h3>
+            <p>Get help choosing an edit or rewriting a bullet for this job.</p>
+          </header>
+          <div class="chat-prompts">
+            <button id="chat-first-edit" class="secondary" type="button">Which edit should I make first?</button>
+            <button id="chat-rewrite" class="secondary" type="button">How could I rewrite a bullet for this job?</button>
+          </div>
+          <div id="chat-history" class="chat-history" role="log" aria-label="Conversation"></div>
+          <form id="chat-form">
+            <label for="chat-question">Your question</label>
+            <textarea id="chat-question" maxlength="1000" required aria-describedby="chat-privacy chat-status"></textarea>
+            <p id="chat-privacy" class="field-hint">Questions, recent replies, and review inputs go to OpenRouter. Chat stays on this page until you start a new review or leave. Questions share the AI review limit.</p>
+            <button id="chat-send" class="primary" type="submit">Send question</button>
+            <p id="chat-status" class="field-hint" role="status"></p>
+          </form>
+        </article>
       </section>
       </section>
       <section id="saved-resumes-view" hidden aria-labelledby="saved-resumes-heading">
-        <header class="workspace-header"><div><h1 id="saved-resumes-heading" tabindex="-1">Saved resumes</h1><p>Your resume text, ready to reuse.</p></div><a class="button-link secondary" href="#workspace">Back to workspace</a></header>
+        <header class="workspace-header"><div><h1 id="saved-resumes-heading" tabindex="-1">Saved resumes</h1><p>Saved on this browser.</p></div><a class="button-link secondary" href="#workspace">Back to workspace</a></header>
         <p class="library-note">Stored only in this browser on this device. Clearing this site’s browser data removes these saves. Original PDF and Word files are not stored.</p>
         <p id="library-status" class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
         <div id="library-empty" class="panel library-empty"><h2>No saved resumes yet</h2><p>Upload or paste a resume in the workspace, then choose Save resume.</p><a class="button-link secondary" href="#workspace">Go to workspace</a></div>
@@ -77,7 +139,7 @@
     </main>
   </div>
   <dialog id="resume-name-dialog" aria-labelledby="resume-name-title" aria-describedby="resume-name-help">
-    <form id="resume-name-form"><h2 id="resume-name-title">Save resume</h2><p id="resume-name-help" class="note">Only the current resume text and this name are saved in this browser. Original files, job descriptions, and LinkedIn text are not saved.</p><label for="resume-name">Resume name</label><input id="resume-name" type="text" required maxlength="80" autocomplete="off" placeholder="For example, Product manager resume"><p id="resume-name-status" class="feedback" role="status" aria-live="polite"></p><div class="dialog-actions"><button id="resume-name-cancel" type="button" class="secondary">Cancel</button><button id="resume-name-submit" type="submit" class="primary">Save resume</button></div></form>
+    <form id="resume-name-form"><h2 id="resume-name-title">Save resume</h2><p id="resume-name-help" class="note">Only the current resume text and this name are saved in this browser. Original files, job descriptions, and LinkedIn text are not saved.</p><label for="resume-name">Resume name</label><input id="resume-name" type="text" required maxlength="80" autocomplete="off" placeholder="For example, Product manager resume"><div id="resume-edit-fields" hidden><label for="saved-resume-text">Resume text</label><textarea id="saved-resume-text" maxlength="20000" spellcheck="false"></textarea></div><p id="resume-name-status" class="feedback" role="status" aria-live="polite"></p><div class="dialog-actions"><button id="resume-name-cancel" type="button" class="secondary">Cancel</button><button id="resume-name-submit" type="submit" class="primary">Save resume</button></div></form>
   </dialog>
   <dialog id="resume-confirm-dialog" aria-labelledby="resume-confirm-title" aria-describedby="resume-confirm-text"><h2 id="resume-confirm-title"></h2><p id="resume-confirm-text"></p><div class="dialog-actions"><button id="resume-confirm-cancel" type="button" class="secondary">Cancel</button><button id="resume-confirm-action" type="button" class="primary">Confirm</button></div></dialog>
 </body>

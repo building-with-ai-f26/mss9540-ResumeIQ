@@ -74,14 +74,17 @@
     } catch (error) { feedback('library-status', error.message, 'error'); }
   }
 
-  function editName(id) {
+  function editResume(id) {
     try {
       const item = readResumes().find(resume => resume.id === id);
       if (!item) throw new Error('This resume is no longer saved.');
-      editing = id;
+      editing = item;
       get('resume-name').value = item.name;
-      get('resume-name-title').textContent = 'Rename resume';
-      get('resume-name-submit').textContent = 'Save name';
+      get('saved-resume-text').value = item.text;
+      get('resume-edit-fields').hidden = false;
+      get('saved-resume-text').required = true;
+      get('resume-name-title').textContent = 'Edit saved resume';
+      get('resume-name-submit').textContent = 'Save changes';
       feedback('resume-name-status', '');
       get('resume-name-dialog').showModal();
     } catch (error) { feedback('library-status', error.message, 'error'); }
@@ -115,7 +118,7 @@
         description.append(title, meta);
         const controls = document.createElement('div');
         controls.className = 'saved-resume-actions';
-        for (const [label, handler] of [['Open', openResume], ['Rename', editName], ['Delete', removeResume]]) {
+        for (const [label, handler] of [['Open', openResume], ['Edit', editResume], ['Delete', removeResume]]) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'secondary';
@@ -132,6 +135,14 @@
 
   function showView() {
     const library = window.location.hash === '#saved-resumes';
+    const welcome = !library && window.location.hash !== '#workspace';
+    get('welcome-view').hidden = !welcome;
+    get('app-sidebar').hidden = welcome;
+    get('app-shell').hidden = welcome;
+    if (welcome) {
+      document.title = 'ResumeIQ · Give your resume an IQ boost';
+      return;
+    }
     get('workspace-view').hidden = library;
     get('saved-resumes-view').hidden = !library;
     get('current-view-label').textContent = library ? 'Saved resumes' : 'New review';
@@ -142,8 +153,25 @@
       else get(id).removeAttribute('aria-current');
     }
     if (library) { feedback('library-status', ''); renderLibrary(); get('saved-resumes-heading').focus(); }
-    else get('workspace').focus();
+    else get('workspace').focus({preventScroll: true});
   }
+
+  get('welcome-start').addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+        !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    event.preventDefault();
+    const root = document.documentElement;
+    root.classList.add('welcome-transition');
+    const transition = document.startViewTransition(() => {
+      window.history.pushState(null, '', '#workspace');
+      showView();
+      window.scrollTo(0, 0);
+    });
+    transition.finished.then(
+      () => root.classList.remove('welcome-transition'),
+      () => root.classList.remove('welcome-transition')
+    );
+  });
 
   get('save-resume').addEventListener('click', () => {
     if (busy()) return;
@@ -155,6 +183,9 @@
       return;
     }
     editing = null;
+    get('resume-edit-fields').hidden = true;
+    get('saved-resume-text').required = false;
+    get('saved-resume-text').value = '';
     get('resume-name').value = '';
     get('resume-name-title').textContent = 'Save resume';
     get('resume-name-submit').textContent = 'Save resume';
@@ -166,25 +197,40 @@
     event.preventDefault();
     const name = get('resume-name').value.trim();
     if (!name || name.length > 80) { feedback('resume-name-status', 'Enter a resume name of 1–80 characters.', 'error'); return; }
+    const text = editing ? get('saved-resume-text').value : snapshot;
+    if (text.trim().length < 30 || text.length > 20000) {
+      feedback('resume-name-status', 'Enter resume text of 30–20,000 characters.', 'error');
+      return;
+    }
     try {
       const resumes = readResumes();
       if (editing) {
-        const item = resumes.find(resume => resume.id === editing);
+        const item = resumes.find(resume => resume.id === editing.id);
         if (!item) throw new Error('This resume is no longer saved.');
+        if (item.updated !== editing.updated || item.name !== editing.name || item.text !== editing.text) {
+          throw new Error('This resume changed in another tab. Copy any edits you want to keep, then reopen it.');
+        }
         item.name = name;
+        item.text = text;
         item.updated = new Date().toISOString();
       } else {
         if (resumes.length >= limit) throw new Error('You can save up to 20 resumes in this browser. Delete an older save first.');
-        resumes.push({id: window.crypto.randomUUID(), name, text: snapshot, updated: new Date().toISOString()});
+        resumes.push({id: window.crypto.randomUUID(), name, text, updated: new Date().toISOString()});
       }
       writeResumes(resumes);
       get('resume-name-dialog').close();
       renderLibrary();
-      if (editing) feedback('library-status', 'Resume renamed.', 'success');
+      if (editing) feedback('library-status', 'Saved resume updated.', 'success');
       else feedback('save-resume-status', 'Resume saved in this browser. Open Saved resumes to reuse it.', 'success');
     } catch (error) { feedback('resume-name-status', error.message, 'error'); }
   });
   get('resume-name-cancel').addEventListener('click', () => get('resume-name-dialog').close());
+  get('resume-name-dialog').addEventListener('close', () => {
+    editing = null;
+    snapshot = '';
+    get('resume-name').value = '';
+    get('saved-resume-text').value = '';
+  });
   get('resume-confirm-cancel').addEventListener('click', () => { confirmAction = null; get('resume-confirm-dialog').close(); });
   get('resume-confirm-action').addEventListener('click', () => {
     const action = confirmAction;

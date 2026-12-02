@@ -60,6 +60,34 @@ class HandlerTests(unittest.TestCase):
         with patch('server.monotonic', return_value=86400):
             self.assertEqual(quota.reserve(21), 0)
 
+    @patch.dict(os.environ, {'RENDER': '', 'OPENROUTER_API_KEY': 'mock-only'})
+    @patch('server.urllib.request.urlopen')
+    def test_follow_up_validates_context_and_shares_review_quota(self, provider):
+        result = {'strengths': ['Research'], 'missing_evidence': ['Roadmap'], 'improvements': ['One', 'Two', 'Three']}
+        inputs = {'resume': 'Fictional intern summarized product feedback.',
+                  'job_description': 'Product intern summarizes feedback and writes reports.'}
+        def model_response(content):
+            return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(content)}}]}).encode())
+
+        provider.side_effect = [model_response(result), model_response({'answer': 'Start with the research bullet.'})]
+        chat = dict(inputs, review=result, question='Where should I start?')
+        def ask(payload, **headers):
+            return self.request('POST', '/api/follow-up', json.dumps(payload).encode(), **headers)
+
+        with patch('server.review_quota', ReviewQuota()):
+            self.assertEqual(ask(dict(chat, question=' '))[0], 400)
+            self.assertEqual(ask(chat, Origin='https://elsewhere.example')[0], 403)
+            provider.assert_not_called()
+            self.assertEqual(self.request('POST', '/api/analyze', json.dumps(inputs).encode())[0], 200)
+            status, _, body = ask(chat)
+            self.assertEqual((status, json.loads(body)), (200, {'answer': 'Start with the research bullet.'}))
+            request = json.loads(provider.call_args.args[0].data)
+            self.assertEqual(json.loads(request['messages'][1]['content'])['review'], result)
+            status, headers, _ = ask(chat)
+            self.assertEqual(status, 429)
+            self.assertGreater(int(headers['Retry-After']), 0)
+            self.assertEqual(provider.call_count, 2)
+
     @patch.dict(os.environ, {'RENDER': '', 'SUPABASE_URL': '', 'SUPABASE_PUBLISHABLE_KEY': ''})
     def test_health_account_guest_and_private_file_routes(self):
         for route in ('/health', '/', '/sign-in', '/sign-in.js'):

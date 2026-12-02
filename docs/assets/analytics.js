@@ -6,7 +6,7 @@
   if (!/^phc_[a-zA-Z0-9]+$/.test(config.token || '') || !hosts.includes(config.host)) return;
 
   const surface = document.body.dataset.analyticsSurface;
-  const actions = new Set(['load_example', 'analyze_resume', 'choose_file', 'see_prototype', 'read_prd', 'read_build_log', 'import_job_link']);
+  const actions = new Set(['load_example', 'analyze_resume', 'choose_file', 'see_prototype', 'read_prd', 'read_build_log', 'import_job_link', 'open_workspace']);
   const sdk = document.createElement('script');
   sdk.src = config.host.replace('.i.posthog.com', '-assets.i.posthog.com') + '/static/array.js';
   sdk.async = true;

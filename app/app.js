@@ -12,6 +12,166 @@ const setFeedback = (id, text, state = 'info') => {
   $(id).textContent = text;
   $(id).dataset.state = state;
 };
+let chat = null;
+let lastReview = null;
+let reviewingDraft = false;
+let proposedRewrite = null;
+
+function clearRewrite() {
+  proposedRewrite = null;
+  $('inline-rewrite').hidden = true;
+  $('rewrite-original').textContent = '';
+  $('rewrite-text').value = '';
+  $('rewrite-explanation').textContent = '';
+}
+
+function resetChat() {
+  clearRewrite();
+  $('review-chat').hidden = true;
+  $('chat-history').replaceChildren();
+  $('chat-question').value = '';
+  $('chat-question').disabled = false;
+  $('chat-send').disabled = false;
+  setFeedback('chat-status', '');
+  chat = null;
+}
+
+function resetReview() {
+  $('results').hidden = true;
+  $('revision-panel').hidden = true;
+  $('edit-reviewed-resume').hidden = false;
+  $('edit-reviewed-resume').setAttribute('aria-expanded', 'false');
+  $('revision-text').value = '';
+  $('revision-suggestions').replaceChildren();
+  setFeedback('revision-status', '');
+  lastReview = null;
+  resetChat();
+}
+
+function reviewError(response, data, fallback) {
+  const wait = response.status === 429 ? Number(response.headers.get('Retry-After')) : 0;
+  return new Error(wait > 0
+    ? `AI limit reached. Try again in about ${Math.ceil(wait / 60)} min.`
+    : (data.error || fallback));
+}
+
+async function requestRewrite(suggestion) {
+  const current = chat;
+  if (!current || current.pending || reviewingDraft) return;
+  const draft = $('revision-text');
+  const original = draft.value;
+  const selection = original.slice(draft.selectionStart, draft.selectionEnd);
+  const prefix = selection.match(/^[^\S\r\n]*(?:(?:[-*•]|\d+[.)])[^\S\r\n]+)?/)[0];
+  const excerpt = selection.slice(prefix.length).trimEnd();
+  if (!excerpt || excerpt.length > 700 || /[\r\n]/.test(excerpt)) {
+    setFeedback('revision-status', 'Select one bullet in your draft before asking for a rewrite.', 'error');
+    draft.focus();
+    return;
+  }
+  const start = draft.selectionStart + prefix.length;
+  const end = start + excerpt.length;
+  clearRewrite();
+  current.pending = true;
+  setFeedback('revision-status', 'Drafting a rewrite…', 'loading');
+  try {
+    const response = await fetch('/api/follow-up', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...current.context, question: suggestion.slice(0, 1000), rewrite_excerpt: excerpt})
+    });
+    const data = await response.json();
+    if (!response.ok) throw reviewError(response, data, 'Could not draft a rewrite.');
+    if (current !== chat || $('results').hidden) return;
+    if (original !== draft.value) {
+      setFeedback('revision-status', 'Your draft changed. Select the current bullet to request a new rewrite.', 'error');
+      return;
+    }
+    proposedRewrite = {original, start, end};
+    $('rewrite-original').textContent = excerpt;
+    $('rewrite-text').value = data.rewrite;
+    $('rewrite-explanation').textContent = data.explanation;
+    $('inline-rewrite').hidden = false;
+    setFeedback('revision-status', '');
+    $('rewrite-text').focus();
+  } catch (error) {
+    if (current === chat) setFeedback('revision-status', error.message || 'Could not draft a rewrite.', 'error');
+  } finally {
+    current.pending = false;
+  }
+}
+
+$('rewrite-dismiss').onclick = () => {
+  clearRewrite();
+  $('revision-text').focus();
+};
+
+$('rewrite-apply').onclick = () => {
+  if (!proposedRewrite || reviewingDraft) return;
+  const {original, start, end} = proposedRewrite;
+  const draft = $('revision-text');
+  const rewrite = $('rewrite-text').value.trim();
+  if (draft.value !== original || !rewrite || original.length - (end - start) + rewrite.length > 20000) {
+    setFeedback('revision-status', 'Check the rewrite and select the current bullet if your draft changed.', 'error');
+    return;
+  }
+  draft.setRangeText(rewrite, start, end, 'select');
+  clearRewrite();
+  draft.focus();
+  setFeedback('revision-status', 'Rewrite applied to your draft.', 'success');
+};
+
+for (const id of ['chat-first-edit', 'chat-rewrite']) {
+  $(id).onclick = () => {
+    if ($('chat-question').disabled) return;
+    $('chat-question').value = $(id).textContent;
+    $('chat-question').focus();
+  };
+}
+
+$('chat-form').onsubmit = async event => {
+  event.preventDefault();
+  const current = chat;
+  const question = $('chat-question').value.trim();
+  if (!current || $('results').hidden || current.pending || reviewingDraft) return;
+  if (!question) {
+    setFeedback('chat-status', 'Enter a question about your review.', 'error');
+    return;
+  }
+  current.pending = true;
+  $('chat-send').disabled = true;
+  $('chat-question').disabled = true;
+  setFeedback('chat-status', 'Getting an answer…', 'loading');
+  try {
+    const response = await fetch('/api/follow-up', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...current.context, history: current.history.slice(-4), question})
+    });
+    const data = await response.json();
+    if (!response.ok) throw reviewError(response, data, 'Could not get an answer. Try again.');
+    if (current !== chat || $('results').hidden) return;
+    current.history.push({question, answer: data.answer});
+    $('chat-history').replaceChildren(...current.history.flatMap(turn => [
+      ['You', turn.question, 'chat-message chat-question'],
+      ['ResumeIQ', turn.answer, 'chat-message']
+    ].map(([speaker, text, className]) => {
+      const message = document.createElement('p');
+      message.className = className;
+      message.textContent = speaker + ': ' + text;
+      return message;
+    })));
+    $('chat-question').value = '';
+    setFeedback('chat-status', '');
+  } catch (error) {
+    if (current === chat) setFeedback('chat-status', error.message || 'Could not get an answer.', 'error');
+  } finally {
+    if (current === chat) {
+      current.pending = false;
+      $('chat-send').disabled = false;
+      $('chat-question').disabled = false;
+      if (!$('results').hidden) $('chat-question').focus();
+    }
+  }
+};
+
 async function uploadDocument(fileId, textId, statusId, pdfOnly = false) {
   const file = $(fileId).files[0];
   if (!file) return;
@@ -21,7 +181,7 @@ async function uploadDocument(fileId, textId, statusId, pdfOnly = false) {
     $(fileId).value = '';
     return;
   }
-  $('results').hidden = true;
+  resetReview();
   setBusy(true);
   setFeedback(statusId, 'Reading your document…', 'loading');
   try {
@@ -49,7 +209,7 @@ $('load-job').onclick = async () => {
     $('job-url').setAttribute('aria-invalid', 'true');
     return;
   }
-  $('results').hidden = true;
+  resetReview();
   $('job-url').setAttribute('aria-invalid', 'false');
   setBusy(true, 'load-job', 'Importing…');
   setFeedback('job-link-status', 'Loading the job description…', 'loading');
@@ -72,34 +232,105 @@ $('sample').onclick = () => {
   $('job-url').value = '';
   $('job-url').setAttribute('aria-invalid', 'false');
   $('job-link-status').textContent = '';
-  $('results').hidden = true;
+  resetReview();
   setFeedback('status', 'Fictional resume, job description, and optional LinkedIn text loaded. Review the inputs, then analyze.');
 };
 fetch('/api/status').then(r => r.json()).then(data => {
   $('configuration').textContent = data.ai_configured ? 'API key is configured. Provider access is verified only when an analysis succeeds.' : 'AI setup needed: add a valid OPENROUTER_API_KEY to .env and restart. You can explicitly choose Non-AI keyword comparison now.';
 }).catch(() => { $('configuration').textContent = 'Cannot reach the local server. Start it with python3 server.py.'; });
+async function analyze(inputs) {
+  const response = await fetch('/api/analyze', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(inputs) });
+  const data = await response.json();
+  if (!response.ok) throw reviewError(response, data, 'Analysis failed. Try again.');
+  return data;
+}
+
+function showReview(inputs, data) {
+  for (const field of ['strengths','missing_evidence','improvements']) {
+    $(field).replaceChildren(...data.result[field].map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
+  }
+  const opportunities = data.result.linkedin_opportunities;
+  $('linkedin-results').hidden = !Array.isArray(opportunities);
+  $('linkedin-opportunities').replaceChildren();
+  if (Array.isArray(opportunities)) {
+    const items = opportunities.length ? opportunities : ['No additional job-relevant LinkedIn evidence was identified beyond your resume.'];
+    $('linkedin-opportunities').replaceChildren(...items.map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
+  }
+  $('result-label').textContent = data.label;
+  resetChat();
+  if (inputs.mode === 'ai') {
+    chat = {context: {...inputs, review: data.result}, history: [], pending: false};
+    $('review-chat').hidden = false;
+  }
+  lastReview = inputs;
+  $('revision-text').value = inputs.resume;
+  $('revision-help').hidden = !chat;
+  $('revision-suggestions').replaceChildren(...data.result.improvements.map(suggestion => {
+    const item = document.createElement('li');
+    const advice = document.createElement('span');
+    advice.textContent = suggestion;
+    item.replaceChildren(advice);
+    if (chat) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = 'Help me rewrite this';
+      button.onclick = () => requestRewrite(suggestion);
+      item.replaceChildren(advice, button);
+    }
+    return item;
+  }));
+  $('results').hidden = false;
+}
+
 $('review-form').onsubmit = async event => {
   event.preventDefault();
-  $('results').hidden = true;
+  resetReview();
+  const inputs = {resume: $('resume').value, job_description: $('job').value, mode: $('mode').value, linkedin_text: $('linkedin-text').value};
   setBusy(true, 'analyze', 'Analyzing…');
   setFeedback('status', 'Review in progress. AI requests may take up to 60 seconds.', 'loading');
   try {
-    const response = await fetch('/api/analyze', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({resume:$('resume').value,job_description:$('job').value,mode:$('mode').value,linkedin_text:$('linkedin-text').value}) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Analysis failed. Try again.');
-    for (const field of ['strengths','missing_evidence','improvements']) {
-      $(field).replaceChildren(...data.result[field].map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
-    }
-    const opportunities = data.result.linkedin_opportunities;
-    $('linkedin-results').hidden = !Array.isArray(opportunities);
-    $('linkedin-opportunities').replaceChildren();
-    if (Array.isArray(opportunities)) {
-      const items = opportunities.length ? opportunities : ['No additional job-relevant LinkedIn evidence was identified beyond your resume.'];
-      $('linkedin-opportunities').replaceChildren(...items.map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
-    }
-    $('result-label').textContent = data.label;
-    $('results').hidden = false;
+    showReview(inputs, await analyze(inputs));
     setFeedback('status', 'Review complete. Your suggestions are below.', 'success');
   } catch (error) { setFeedback('status', error.message || 'Cannot reach the server. Check that it is running.', 'error'); }
   finally { setBusy(false); }
+};
+
+$('edit-reviewed-resume').onclick = () => {
+  $('revision-panel').hidden = false;
+  $('edit-reviewed-resume').setAttribute('aria-expanded', 'true');
+  $('revision-text').focus();
+};
+
+$('revision-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!lastReview || $('results').hidden || reviewingDraft) return;
+  if (chat?.pending) {
+    setFeedback('revision-status', 'Wait for the current answer before reviewing the draft.');
+    return;
+  }
+  const resume = $('revision-text').value;
+  if (resume.trim().length < 30 || resume.length > 20000) {
+    setFeedback('revision-status', 'Enter 30–20,000 characters before reviewing.', 'error');
+    return;
+  }
+  const inputs = {...lastReview, resume};
+  reviewingDraft = true;
+  setBusy(true);
+  $('revision-text').disabled = true;
+  $('revision-submit').disabled = true;
+  setFeedback('revision-status', 'Reviewing your revised resume…', 'loading');
+  try {
+    showReview(inputs, await analyze(inputs));
+    $('resume').value = resume;
+    $('resume-editor').open = true;
+    setFeedback('revision-status', 'Review updated. Your draft is now in the workspace.', 'success');
+  } catch (error) {
+    setFeedback('revision-status', (error.message || 'Could not review the revision.') + ' Your draft is still here.', 'error');
+  } finally {
+    reviewingDraft = false;
+    $('revision-text').disabled = false;
+    $('revision-submit').disabled = false;
+    setBusy(false);
+  }
 };

@@ -4,13 +4,16 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const elements = {};
 const element = id => elements[id] ||= {
-  addEventListener() {}, dataset: {}, attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, checkValidity: () => true, value: '', hidden: false, disabled: false, textContent: '', files: [],
-  replaceChildren(...children) { this.children = children; }
+  addEventListener() {}, focus() {}, dataset: {}, attributes: {}, setAttribute(key, value) { this.attributes[key] = value; }, checkValidity: () => true, value: '', hidden: false, disabled: false, textContent: '', files: [],
+  replaceChildren(...children) { this.children = children; },
+  setRangeText(text, start, end) { this.value = this.value.slice(0, start) + text + this.value.slice(end); }
 };
 let response = {};
 let request;
 const context = {
-  document: {getElementById: element, createElement: () => ({textContent: ''})},
+  document: {getElementById: element, createElement: () => ({
+    textContent: '', replaceChildren(...children) { this.children = children; }
+  })},
   fetch: async (url, options) => {
     if (url === '/api/status') return {json: async () => ({ai_configured: false})};
     request = {url, options};
@@ -33,6 +36,49 @@ async function main() {
   assert.equal(element('review-form').attributes['aria-busy'], 'false');
   assert.equal(element('status').dataset.state, 'success');
   assert.equal(element('analyze').textContent, 'Analyze my resume');
+  assert.equal(element('review-chat').hidden, false);
+  const review = response.result;
+  const reviewedResume = element('resume').value;
+  element('resume').value = 'Edited after the review.';
+  element('chat-question').value = 'Which edit should I make first?';
+  response = {answer: text};
+  await element('chat-form').onsubmit({preventDefault() {}});
+  assert.equal(request.url, '/api/follow-up');
+  assert.equal(JSON.parse(request.options.body).resume, reviewedResume);
+  assert.equal(element('chat-history').children[1].textContent, 'ResumeIQ: ' + text);
+  element('chat-question').value = 'Why?';
+  await element('chat-form').onsubmit({preventDefault() {}});
+  assert.equal(JSON.parse(request.options.body).history[0].answer, text);
+  element('edit-reviewed-resume').onclick();
+  assert.equal(element('revision-panel').hidden, false);
+  assert.equal(element('revision-text').value, reviewedResume);
+  const draft = reviewedResume + ' Fictional extra results for the revision.';
+  element('revision-text').value = draft;
+  element('revision-text').selectionStart = 0;
+  element('revision-text').selectionEnd = 15;
+  response = {rewrite: 'Refined fictional bullet', explanation: 'Clarifies the contribution.'};
+  await element('revision-suggestions').children[0].children[1].onclick();
+  assert.equal(JSON.parse(request.options.body).rewrite_excerpt, draft.slice(0, 15).trim());
+  assert.equal(element('inline-rewrite').hidden, false);
+  assert.equal(element('revision-text').value, draft);
+  element('rewrite-apply').onclick();
+  assert.match(element('revision-text').value, /^Refined fictional bullet/);
+  assert.equal(element('inline-rewrite').hidden, true);
+  element('revision-text').value = draft;
+  const fetch = context.fetch;
+  context.fetch = async () => ({ok: false, status: 429, headers: {get: () => '590'}, json: async () => ({})});
+  await element('revision-form').onsubmit({preventDefault() {}});
+  assert.equal(element('revision-text').value, draft);
+  assert.match(element('revision-status').textContent, /10 min.*draft is still here/);
+  context.fetch = fetch;
+  response = {label: 'Mocked AI', result: review};
+  const reviewedJob = element('job').value;
+  element('job').value = 'Some different role in the main workspace.';
+  await element('revision-form').onsubmit({preventDefault() {}});
+  assert.equal(JSON.parse(request.options.body).resume, draft);
+  assert.equal(JSON.parse(request.options.body).job_description, reviewedJob);
+  assert.equal(element('resume').value, draft);
+  assert.equal(element('chat-history').children.length, 0);
   response.result.linkedin_opportunities = [];
   await element('review-form').onsubmit({preventDefault() {}});
   assert.ok(element('linkedin-opportunities').children[0].textContent.startsWith('No additional'));
@@ -40,6 +86,8 @@ async function main() {
   element('mode').value = 'local';
   await element('review-form').onsubmit({preventDefault() {}});
   assert.equal(element('linkedin-results').hidden, true);
+  assert.equal(element('review-chat').hidden, true);
+  assert.equal(element('chat-history').children.length, 0);
   assert.equal(element('linkedin-opportunities').children.length, 0);
   const resume = element('resume').value;
   element('linkedin-file').files = [{name: 'fictional-profile.pdf', size: 100}];
