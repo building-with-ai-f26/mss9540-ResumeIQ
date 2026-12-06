@@ -310,6 +310,21 @@
       <p><strong>Commits.</strong> November 28, baseline and revised prompt (<code>91c50ea</code>). November 29, sanitized diagnostics and response-format fix (<code>f47216e</code> and <code>a78a1a0</code>).</p>
       <p><strong>Time and costs.</strong> I spent about three hours on Build 4. OpenRouter Activity recorded $0.004083 in inference charges (about 0.41 cents): $0.001468 for the ten baseline cases, $0.001716 for the ten follow-up cases, and $0.000899 for four diagnostic attempts. Coding-agent and hosting costs attributable to Build 4 are unconfirmed.</p>
     </section>
+    <section id="prd-v5">
+      <h2>PRD v5 · Job requirement coverage</h2>
+      <p>The AI review should compare the entire job description with the resume, including qualifications near the end and requirements embedded in responsibilities. It should report each distinct gap in separate required and preferred sections and flag a stated minimum for relevant experience when the resume documents less time or leaves the duration unclear. The review gives three edits the candidate can substantiate.</p>
+    </section>
+    <section id="build-5-log">
+      <h2>Build 5 log · Deploy and demo</h2>
+      <p><a class="btn" href="https://drive.google.com/file/d/1GikGDD9VbmxLlcrX1TvR4cS_lZYAA1GQ/view?usp=sharing">Watch the two-minute Build 5 demo</a></p>
+      <p><strong>December 4, 2026.</strong> The Render health endpoint responded with OK, and the Product Page returned HTTP 200. A PostHog Activity screenshot showed five pageviews and four custom click events from the live Render app. The builder confirmed that an outside tester completed the review unassisted. Replay masking for this run still needs confirmation.</p>
+      <p><strong>Feedback and response.</strong> The builder reported that a review missed the job’s minimum years-of-experience requirement. The revised prompt asks the model to check the full description, explicitly assess experience thresholds, and report required and preferred gaps in separate sections. A mocked provider test exercises requirements at the end of a long job description and a response with nine required gaps.</p>
+      <p><strong>December 6, 2026.</strong> Render reported a successful manual deploy of <code>9a173a6</code> in 47 seconds. The deploy detail showed a successful build in its logs. The public health endpoint returned OK, and the served HTML and JavaScript matched the updated review assets, including separate required and preferred evidence sections.</p>
+      <p><strong>Live verification.</strong> The health and app routes returned HTTP 200, and requests for <code>/.env</code> and <code>/.git/config</code> returned 404. A fictional AI review using GPT-4o mini returned HTTP 200 in 3.8 seconds. It flagged the five-year product management minimum under required evidence, placed fintech experience under preferred evidence, and returned three suggested edits. The required gap named the threshold but stopped short of explaining that the fictional resume showed three years. The charge for this request is unconfirmed.</p>
+      <p><strong>Credential check.</strong> A pattern-based scan of 24 commits reachable from local refs and 11 public browser assets across Render and GitHub Pages found no matches for common private keys and tokens. The local <code>.env</code> is ignored, and the Git history filename check found only <code>.env.example</code> among the checked credential filenames.</p>
+      <p><strong>Rollback drill.</strong> On December 6, the builder rolled back from <code>9a173a6</code> to <code>1260303</code> using the Render Dashboard. Render reported success and marked the rollback live after 25.6 seconds, within the two-minute target. The public health check returned OK after the rollback. After the builder restored <code>9a173a6</code>, the public HTML and JavaScript matched the updated assets and the public health check returned OK again.</p>
+      <p><strong>Remaining evidence.</strong> Verify replay masking, the OpenRouter spending cap, and runtime log access. Record confirmed build hours and costs.</p>
+    </section>
     <footer class="meta">ResumeIQ · Built for NYU Stern · <a href="https://github.com/building-with-ai-f26/mss9540-ResumeIQ">Repository</a></footer>
   </main>
 </body>
