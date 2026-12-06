@@ -69,9 +69,7 @@ class HandlerTests(unittest.TestCase):
         def model_response(content):
             return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(content)}}]}).encode())
 
-        provider_result = dict(result, improvements=[
-            {'resume_quote': 'summarized product feedback', 'edit': edit} for edit in result['improvements']
-        ])
+        provider_result = {key: value for key, value in result.items() if key != 'improvements'}
         provider.side_effect = [model_response(provider_result), model_response({'answer': 'Start with the research bullet.'}),
                                 model_response(provider_result)]
         chat = dict(inputs, review=result, question='Where should I start?')

@@ -33,20 +33,13 @@ class ReviewTests(unittest.TestCase):
                 'Five years of product management experience: the resume does not establish the duration.'
             ],
             'preferred_missing_evidence': ['Fintech experience is not shown.'],
-            'improvements': [
-                {'resume_quote': 'Owned the roadmap.', 'edit': 'Lead with roadmap ownership.'},
-                {'resume_quote': 'Product manager.', 'edit': 'Use a consistent title format.'},
-                {'resume_quote': 'Owned the roadmap.', 'edit': 'Place this first under the role.'},
-            ],
         }
         response = io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(result)}}]}).encode())
         with patch('urllib.request.urlopen', return_value=response) as request:
             actual, _ = server.ai_review('Product manager. Owned the roadmap.', job)
-            self.assertEqual(actual, dict(result, improvements=[
-                'Edit “Owned the roadmap.” — Lead with roadmap ownership.',
-                'Edit “Product manager.” — Use a consistent title format.',
-                'Edit “Owned the roadmap.” — Place this first under the role.',
-            ]))
+            self.assertEqual({key: actual[key] for key in result}, result)
+            self.assertEqual(len(actual['improvements']), 3)
+            self.assertIn('Owned the roadmap.', ' '.join(actual['improvements']))
             body = json.loads(request.call_args[0][0].data)
             self.assertEqual(json.loads(body['messages'][1]['content']), {
                 'resume': 'Product manager. Owned the roadmap.',
@@ -56,7 +49,7 @@ class ReviewTests(unittest.TestCase):
             self.assertIn('Read the entire job description', prompt)
             self.assertIn('minimum years of relevant experience', prompt)
             self.assertIn('In preferred_missing_evidence', prompt)
-            self.assertIn('Never ask the candidate to describe an effect on retention', prompt)
+            self.assertIn('Checkout completion does not establish retention impact', prompt)
             self.assertIn('does not establish collaboration with analysts', prompt)
             self.assertNotIn('test-only', json.dumps(body))
 
@@ -78,9 +71,6 @@ class ReviewTests(unittest.TestCase):
             'strengths': ['Resume evidence'],
             'missing_evidence': ['Gap'],
             'preferred_missing_evidence': [],
-            'improvements': [
-                {'resume_quote': 'resume evidence', 'edit': edit} for edit in ('One', 'Two', 'Three')
-            ],
             'linkedin_opportunities': ['LinkedIn says competitive research; relevant to the job.'],
         }
         response = io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(result)}}]}).encode())
@@ -112,22 +102,26 @@ class ReviewTests(unittest.TestCase):
         result['preferred_missing_evidence'] = []
         self.assertEqual(server.validate_result(result, require_preferred=True), result)
 
-    def test_improvements_require_quotes_from_resume(self):
-        resume = 'Checkout completion increased\n  from 61% to 68% during the experiment.'
-        improvement = {
-            'resume_quote': 'Checkout completion increased from 61% to 68%',
-            'edit': 'Lead with the measured completion change and keep the experiment scope.',
+    def test_improvements_use_resume_evidence_and_ignore_model_advice(self):
+        resume = 'Ran an A/B test. Checkout completion increased from 61% to 68% during the experiment.'
+        result = {
+            'strengths': ['“Ran an A/B test” supports experimentation.', '“Owned retention” was invented.'],
+            'missing_evidence': ['Retention'],
+            'improvements': ['Claim a retention impact.'],
         }
-        result = {'strengths': ['Evidence'], 'missing_evidence': [], 'improvements': [improvement] * 3}
-        checked = server.validate_result(result, resume=resume)
-        self.assertIn('Checkout completion increased from 61% to 68%', checked['improvements'][0])
-        for invalid_quote in ('Retention increased', 'Collaborated with analysts', 'Checkout', ' '):
-            with self.subTest(quote=invalid_quote), self.assertRaises(server.InvalidAnalysis):
-                server.validate_result(dict(result, improvements=[
-                    dict(improvement, resume_quote=invalid_quote), improvement, improvement,
-                ]), resume=resume)
-        with self.assertRaisesRegex(server.InvalidAnalysis, 'expected a resume quote and edit'):
-            server.validate_result(dict(result, improvements=['One', 'Two', 'Three']), resume=resume)
+        edits = server.validate_result(result, resume=resume)['improvements']
+        self.assertEqual(len(edits), 3)
+        self.assertIn('Ran an A/B test.', edits[0])
+        self.assertIn('61% to 68% during the experiment', edits[2])
+        self.assertNotIn('retention', ' '.join(edits).lower())
+
+    def test_sparse_resume_still_receives_three_edits(self):
+        resume = 'Experience: Helped with products. Worked with several teams.'
+        result = {'strengths': ['The resume is too vague to establish a specific strength.'], 'missing_evidence': []}
+        edits = server.validate_result(result, resume=resume)['improvements']
+        self.assertEqual(len(set(edits)), 3)
+        self.assertIn('Helped with products', edits[0])
+        self.assertIn('Worked with several teams', edits[1])
 
 
 if __name__ == '__main__':
