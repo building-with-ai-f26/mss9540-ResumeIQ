@@ -246,8 +246,18 @@ async function analyze(inputs) {
 }
 
 function showReview(inputs, data) {
-  for (const field of ['strengths','missing_evidence','improvements']) {
-    $(field).replaceChildren(...data.result[field].map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
+  const preferred = data.result.preferred_missing_evidence;
+  const hasRequirementBreakdown = Array.isArray(preferred);
+  $('missing-evidence-title').textContent = hasRequirementBreakdown ? 'Missing required evidence' : 'Missing evidence';
+  $('preferred-evidence-card').hidden = !hasRequirementBreakdown;
+  const evidence = {
+    strengths: data.result.strengths,
+    missing_evidence: data.result.missing_evidence.length ? data.result.missing_evidence : ['No required evidence gaps identified.'],
+    preferred_missing_evidence: preferred?.length ? preferred : ['No preferred evidence gaps identified.'],
+    improvements: data.result.improvements,
+  };
+  for (const [field, items] of Object.entries(evidence)) {
+    $(field).replaceChildren(...items.map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
   }
   const opportunities = data.result.linkedin_opportunities;
   $('linkedin-results').hidden = !Array.isArray(opportunities);

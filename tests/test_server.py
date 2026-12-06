@@ -24,13 +24,30 @@ class ReviewTests(unittest.TestCase):
 
     @patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-only-not-a-real-key'})
     def test_provider_request_and_validated_response(self):
-        result = {'strengths': ['Evidence'], 'missing_evidence': ['Gap'], 'improvements': ['One', 'Two', 'Three']}
+        job = 'Responsibilities: own the roadmap.\n' + ('Coordinate launches. ' * 500)
+        job += '\nMinimum qualifications: five years of product management experience.'
+        job += '\nPreferred qualifications: fintech experience.'
+        result = {
+            'strengths': ['Evidence'],
+            'missing_evidence': [f'Gap {index}' for index in range(1, 9)] + [
+                'Five years of product management experience: the resume does not establish the duration.'
+            ],
+            'preferred_missing_evidence': ['Fintech experience is not shown.'],
+            'improvements': ['One', 'Two', 'Three'],
+        }
         response = io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(result)}}]}).encode())
         with patch('urllib.request.urlopen', return_value=response) as request:
-            actual, _ = server.ai_review('resume evidence', 'job requirements')
+            actual, _ = server.ai_review('Product manager. Owned the roadmap.', job)
             self.assertEqual(actual, result)
             body = json.loads(request.call_args[0][0].data)
-            self.assertEqual(json.loads(body['messages'][1]['content'])['resume'], 'resume evidence')
+            self.assertEqual(json.loads(body['messages'][1]['content']), {
+                'resume': 'Product manager. Owned the roadmap.',
+                'job_description': job,
+            })
+            prompt = body['messages'][0]['content']
+            self.assertIn('Read the entire job description', prompt)
+            self.assertIn('minimum years of relevant experience', prompt)
+            self.assertIn('In preferred_missing_evidence', prompt)
             self.assertNotIn('test-only', json.dumps(body))
 
     @patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-only-not-a-real-key'})
@@ -47,7 +64,7 @@ class ReviewTests(unittest.TestCase):
 
     @patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-only-not-a-real-key'})
     def test_linkedin_is_separate_untrusted_evidence(self):
-        result = {'strengths': ['Resume evidence'], 'missing_evidence': ['Gap'], 'improvements': ['One', 'Two', 'Three'], 'linkedin_opportunities': ['LinkedIn says competitive research; relevant to the job.']}
+        result = {'strengths': ['Resume evidence'], 'missing_evidence': ['Gap'], 'preferred_missing_evidence': [], 'improvements': ['One', 'Two', 'Three'], 'linkedin_opportunities': ['LinkedIn says competitive research; relevant to the job.']}
         response = io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(result)}}]}).encode())
         with patch('urllib.request.urlopen', return_value=response) as request:
             actual, _ = server.ai_review('resume evidence', 'job requirements', 'LinkedIn competitive research')
@@ -67,6 +84,15 @@ class ReviewTests(unittest.TestCase):
                 server.validate_result(dict(base, linkedin_opportunities=bad), True)
         with self.assertRaises(ValueError):
             server.validate_result(base, True)
+
+    def test_gap_sections_can_be_empty_but_ai_requires_both(self):
+        result = {'strengths': ['Evidence'], 'missing_evidence': [], 'improvements': ['One', 'Two', 'Three']}
+        with self.assertRaisesRegex(ValueError, 'preferred_missing_evidence'):
+            server.validate_result(result, require_preferred=True)
+        with self.assertRaisesRegex(ValueError, 'preferred_missing_evidence'):
+            server.validate_result(dict(result, preferred_missing_evidence=[3]), require_preferred=True)
+        result['preferred_missing_evidence'] = []
+        self.assertEqual(server.validate_result(result, require_preferred=True), result)
 
 
 if __name__ == '__main__':

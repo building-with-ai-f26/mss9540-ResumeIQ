@@ -63,7 +63,7 @@ class HandlerTests(unittest.TestCase):
     @patch.dict(os.environ, {'RENDER': '', 'OPENROUTER_API_KEY': 'mock-only'})
     @patch('server.urllib.request.urlopen')
     def test_follow_up_validates_context_and_shares_review_quota(self, provider):
-        result = {'strengths': ['Research'], 'missing_evidence': ['Roadmap'], 'improvements': ['One', 'Two', 'Three']}
+        result = {'strengths': ['Research'], 'missing_evidence': ['Roadmap'], 'preferred_missing_evidence': ['Fintech'], 'improvements': ['One', 'Two', 'Three']}
         inputs = {'resume': 'Fictional intern summarized product feedback.',
                   'job_description': 'Product intern summarizes feedback and writes reports.'}
         def model_response(content):
