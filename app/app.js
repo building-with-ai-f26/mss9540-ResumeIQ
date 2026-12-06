@@ -248,13 +248,15 @@ async function analyze(inputs) {
 function showReview(inputs, data) {
   const preferred = data.result.preferred_missing_evidence;
   const hasRequirementBreakdown = Array.isArray(preferred);
+  const suggestions = data.result.improvements;
+  const clarification = 'Which project best shows the work this role asks for? Add what you did and any outcome you can verify, then run the review again.';
   $('missing-evidence-title').textContent = hasRequirementBreakdown ? 'Missing required evidence' : 'Missing evidence';
   $('preferred-evidence-card').hidden = !hasRequirementBreakdown;
   const evidence = {
     strengths: data.result.strengths,
     missing_evidence: data.result.missing_evidence.length ? data.result.missing_evidence : ['No required evidence gaps identified.'],
     preferred_missing_evidence: preferred?.length ? preferred : ['No preferred evidence gaps identified.'],
-    improvements: data.result.improvements,
+    improvements: suggestions.length ? suggestions : [clarification],
   };
   for (const [field, items] of Object.entries(evidence)) {
     $(field).replaceChildren(...items.map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
@@ -274,13 +276,13 @@ function showReview(inputs, data) {
   }
   lastReview = inputs;
   $('revision-text').value = inputs.resume;
-  $('revision-help').hidden = !chat;
-  $('revision-suggestions').replaceChildren(...data.result.improvements.map(suggestion => {
+  $('revision-help').hidden = !chat || !suggestions.length;
+  $('revision-suggestions').replaceChildren(...(suggestions.length ? suggestions : [clarification]).map(suggestion => {
     const item = document.createElement('li');
     const advice = document.createElement('span');
     advice.textContent = suggestion;
     item.replaceChildren(advice);
-    if (chat) {
+    if (chat && suggestions.length) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';

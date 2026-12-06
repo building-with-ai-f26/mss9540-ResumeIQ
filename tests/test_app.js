@@ -86,10 +86,14 @@ async function main() {
   response.result.linkedin_opportunities = [];
   response.result.missing_evidence = [];
   response.result.preferred_missing_evidence = [];
+  response.result.improvements = [];
   await element('review-form').onsubmit({preventDefault() {}});
   assert.ok(element('linkedin-opportunities').children[0].textContent.startsWith('No additional'));
   assert.equal(element('missing_evidence').children[0].textContent, 'No required evidence gaps identified.');
   assert.equal(element('preferred_missing_evidence').children[0].textContent, 'No preferred evidence gaps identified.');
+  assert.match(element('improvements').children[0].textContent, /^Which project/);
+  assert.equal(element('revision-suggestions').children[0].children.length, 1);
+  assert.equal(element('revision-help').hidden, true);
   delete response.result.linkedin_opportunities;
   delete response.result.preferred_missing_evidence;
   response.result.missing_evidence = ['Keyword gap'];

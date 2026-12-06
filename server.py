@@ -94,14 +94,14 @@ def validate_result(result, include_linkedin=False, *, require_preferred=False, 
         fields += ('preferred_missing_evidence',)
     for field in fields:
         items = result.get(field)
-        if not isinstance(items, list) or (field in ('strengths', 'improvements') and not items):
+        if not isinstance(items, list) or (field == 'strengths' and not items):
             raise InvalidAnalysis(f'{field}: expected an array with valid item count')
         if field == 'strengths' and len(items) > 8:
             raise InvalidAnalysis('strengths: expected at most eight items')
         if any(not isinstance(item, str) or not item.strip() or len(item) > 3000 for item in items):
             raise InvalidAnalysis(f'{field}: expected nonempty strings of at most 3000 characters')
-    if resume is None and len(result['improvements']) != 3:
-        raise InvalidAnalysis('improvements: expected exactly three items')
+    if resume is None and len(result['improvements']) > 3:
+        raise InvalidAnalysis('improvements: expected at most three items')
     validated = {field: result[field] for field in fields}
     if resume is not None:
         validated['improvements'] = resume_edits(resume, validated['strengths'])
@@ -116,39 +116,52 @@ def validate_result(result, include_linkedin=False, *, require_preferred=False, 
 
 
 def resume_edits(resume, strengths):
-    normalized = ' '.join(resume.split())
-    # Use exact excerpts to locate source lines. The model never supplies edit instructions.
     lines = [
-        ' '.join(line.split())
-        for line in re.split(r'\n+|(?<=[.!?])\s+', resume)
-        if len(line.split()) >= 2
+        (row, ' '.join(line.strip(' •–-\t').split()))
+        for row, paragraph in enumerate(resume.splitlines())
+        for line in re.split(r'(?<=[.!?])\s+', paragraph)
     ]
+    work = re.compile(
+        r'^(?:I |we )?(?:analyzed|automated|built|conducted|coordinated|created|delivered|designed|'
+        r'developed|drove|evaluated|implemented|improved|increased|interviewed|launched|led|managed|'
+        r'measured|owned|partnered|presented|prioritized|produced|ran|reduced|reported|researched|'
+        r'shipped|summarized|supported|tested|worked|wrote)\b',
+        re.IGNORECASE,
+    )
+    instruction = re.compile(
+        r'\binstructions?\s*:|\b(?:ignore (?:all|the|previous)|system prompt|you are chatgpt|claim (?:I|we|that))\b',
+        re.IGNORECASE,
+    )
     quotes = [
         ' '.join(quote.split())
         for strength in strengths
         for quote in re.findall(r'["“]([^"”\n]{3,350})["”]', strength)
         if len(quote.split()) >= 2
     ]
-    anchors = [
-        next((line for line in lines if quote in line), quote)
-        for quote in quotes
-        if quote in normalized
-    ]
-    anchors = list(dict.fromkeys(anchors + lines)) or [normalized]
-    first = ' '.join(anchors[0].split()[:24])
-    second = ' '.join(anchors[min(1, len(anchors) - 1)].split()[:24])
-    outcome = next((line for line in lines if re.search(r'\d\s*%', line)), '')
-    if outcome:
-        third = ' '.join(outcome.split()[:24])
-        result_edit = f'Lead the relevant bullet with “{third}” Keep the original metric and any test or time limits on the result.'
-    else:
-        third = ' '.join(anchors[-1].split()[:24])
-        result_edit = f'For “{third}”, keep the documented action and remove filler around it. If the wording is vague, ask yourself what specific work this line refers to before adding detail.'
-    return [
-        f'Move the bullet containing “{first}” to the top of its current role or project so it is easier to find.',
-        f'Give “{second}” its own bullet if it is combined with unrelated work. Keep the original role and scope with the action.',
-        result_edit,
-    ]
+    edits = []
+    selected = set()
+    for index, (row, line) in enumerate(lines):
+        if not work.match(line) or instruction.search(line) or not any(quote in line for quote in quotes):
+            continue
+        if line in selected:
+            continue
+        selected.add(line)
+        excerpt = ' '.join(line.split()[:24])
+        next_row, adjacent = lines[index + 1] if index + 1 < len(lines) else (-1, '')
+        # Keep a documented result next to the experiment or test that produced it.
+        if (
+            row == next_row
+            and re.search(r'\b(?:experiment|test)\b', line, re.IGNORECASE)
+            and len(adjacent) <= 350
+            and re.search(r'\b(?:increased|decreased|rose|fell|changed)\b.*\d\s*%', adjacent, re.IGNORECASE)
+            and not instruction.search(adjacent)
+        ):
+            edits.append(f'In the bullet with “{excerpt}”, lead with the documented result: “{adjacent}” Keep the experiment scope and metric unchanged.')
+        else:
+            edits.append(f'Move the bullet with “{excerpt}” above less relevant bullets within the same role or project. Keep its original scope and attribution.')
+        if len(edits) == 3:
+            break
+    return edits
 
 
 def local_review(resume, job):
